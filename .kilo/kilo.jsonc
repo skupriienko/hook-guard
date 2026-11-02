@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Kilo-Org/kilocode/main/schemas/kilo.json",
+  "version": "1.0.0",
+  "name": "hook-guard",
+  "description": "Silent Truncation Defense & 8k Character Ceiling Protector for AI Agent Hooks",
+  "tools": [
+    {
+      "name": "hook-guard",
+      "command": "hook-guard",
+      "description": "Guards AI agent hooks against platform silent drops (>10k chars truncated to 2k) with smart adaptive compression."
+    }
+  ],
+  "rules": [
+    ".kilo/rules/hook-guard.md"
+  ]
+}
