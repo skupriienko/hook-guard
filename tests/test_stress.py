@@ -1,5 +1,7 @@
 import time
+
 from hook_guard.guard import MAX_HOOK_OUTPUT_CHARS, enforce_hook_budget
+
 
 def test_stress_hook_guard():
     # 1,000,000 chars payload
