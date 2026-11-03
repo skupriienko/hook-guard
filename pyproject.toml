@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hook-guard"
-version = "1.0.0"
+version = "1.1.0"
 description = "Silent Truncation Defense & 8k Character Ceiling Protector for AI Agent Hooks"
 readme = "README.md"
 authors = [
