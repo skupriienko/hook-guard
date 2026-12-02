@@ -10,7 +10,8 @@ readme = "README.md"
 authors = [
   { name = "Serhii Kupriienko", email = "61395455+skupriienko@users.noreply.github.com" }
 ]
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = [
   "ai-agents",
@@ -24,7 +25,6 @@ keywords = [
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -49,7 +49,7 @@ hook-guard = "hook_guard.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/skupriienko/hook-guard"
-Repository = "https://github.com/skupriienko/hook-guard.git"
+Repository = "https://github.com/skupriienko/hook-guard"
 Issues = "https://github.com/skupriienko/hook-guard/issues"
 
 [tool.setuptools.packages.find]
@@ -60,8 +60,20 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-addopts = "-ra -q --strict-markers"
 testpaths = ["tests"]
+addopts = "-W error"
+pythonpath = ["src"]
+markers = ["fuzz_long: long-running atheris fuzzing"]
+
+[tool.mutmut]
+paths_to_mutate = [
+    "src/hook_guard/guard.py",
+    "src/hook_guard/rust_core/fallback.py",
+]
+tests_dir = ["tests/"]
+also_copy = ["pyproject.toml", "README.md", "LICENSE", "examples/", "src/hook_guard/"]
+pytest_add_cli_args = ["-p", "no:randomly", "-p", "no:cacheprovider"]
+pytest_add_cli_args_test_selection = ["-m", "not fuzz_long"]
 
 [tool.ruff]
 line-length = 100

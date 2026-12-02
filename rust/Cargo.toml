@@ -1,0 +1,23 @@
+[package]
+name = "hook-guard-rs"
+version = "1.1.0"
+edition = "2021"
+license = "MIT"
+description = "Pure safe Rust core for hook-guard incremental SHA-256 and exact ceiling truncation"
+
+[lib]
+name = "hook_guard_rs"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "hook-guard-rs"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
