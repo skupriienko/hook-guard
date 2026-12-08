@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hook-guard"
-version = "1.1.0"
-description = "Silent Truncation Defense & 8k Character Ceiling Protector for AI Agent Hooks"
+version = "1.1.1"
+description = "Prevents AI agent platforms from silently dropping hook stdout past 10k chars by enforcing an 8,000-char ceiling with prefix preservation and SHA-256 digest trailers via pure-safe Rust."
 readme = "README.md"
 authors = [
+  { name = "Serhii Kupriienko", email = "61395455+skupriienko@users.noreply.github.com" }
+]
+maintainers = [
   { name = "Serhii Kupriienko", email = "61395455+skupriienko@users.noreply.github.com" }
 ]
 license = "MIT"
