@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=75.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "hook-guard"
-version = "1.1.1"
+version = "1.1.2"
 description = "Prevents AI agent platforms from silently dropping hook stdout past 10k chars by enforcing an 8,000-char ceiling with prefix preservation and SHA-256 digest trailers via pure-safe Rust."
 readme = "README.md"
 authors = [
@@ -40,10 +40,10 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=7.0.0",
-  "pytest-cov>=4.0.0",
-  "ruff>=0.1.0",
-  "mypy>=1.0.0",
+  "pytest>=8.0.0",
+  "pytest-cov>=5.0.0",
+  "ruff>=0.11.0",
+  "mypy>=1.14.0",
   "pre-commit>=3.0.0"
 ]
 

@@ -8,7 +8,7 @@ from hook_guard.guard import (
     enforce_hook_budget,
 )
 
-__version__ = "1.1.1"
+__version__ = "1.1.2"
 
 __all__ = [
     "MAX_HOOK_OUTPUT_CHARS",

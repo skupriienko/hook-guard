@@ -18,7 +18,7 @@ from hook_guard.rust_core import find_rust_binary, pipe_guard_py
 
 
 def test_version_and_constants() -> None:
-    assert __version__ == "1.1.1"
+    assert __version__ == "1.1.2"
     assert MAX_HOOK_OUTPUT_CHARS == 8000
     assert WARNING_THRESHOLD_CHARS == 7000
 
