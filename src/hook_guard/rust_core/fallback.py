@@ -37,9 +37,7 @@ def pipe_guard_py(text: str, max_chars: int, critical_prefix: str = "") -> dict[
     if avail_for_body > 20:
         pruned_body = text[:avail_for_body]
         result = (
-            f"{prefix_clean}\n{pruned_body}{warning}"
-            if prefix_clean
-            else f"{pruned_body}{warning}"
+            f"{prefix_clean}\n{pruned_body}{warning}" if prefix_clean else f"{pruned_body}{warning}"
         )
     else:
         combined = f"{prefix_clean}\n{warning}" if prefix_clean else warning

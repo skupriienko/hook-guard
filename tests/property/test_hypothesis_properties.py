@@ -34,9 +34,7 @@ def test_pipe_rust_python_parity_and_ceiling(text: str, max_chars: int, prefix: 
     prefix=st.text(min_size=0, max_size=30),
 )
 @settings(max_examples=15)
-def test_stream_never_exceeds_max_chars(
-    chunks: list[str], max_chars: int, prefix: str
-) -> None:
+def test_stream_never_exceeds_max_chars(chunks: list[str], max_chars: int, prefix: str) -> None:
     guard = HookGuard(max_chars=max_chars)
     out = "".join(guard.stream(chunks, critical_prefix=prefix))
     assert len(out) <= max_chars

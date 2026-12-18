@@ -30,10 +30,14 @@ def fuzz_one_input(data: bytes) -> None:
     res = guard.pipe(text, critical_prefix=prefix)
     assert res.final_length <= 200
 
-    streamed = "".join(guard.stream([text[:100], text[100:250], text[250:]], critical_prefix=prefix))
+    streamed = "".join(
+        guard.stream([text[:100], text[100:250], text[250:]], critical_prefix=prefix)
+    )
     assert len(streamed) <= 200
 
-    steps = [{"type": "TOOL", "content": text[i : i + 40]} for i in range(0, min(len(text), 200), 40)]
+    steps = [
+        {"type": "TOOL", "content": text[i : i + 40]} for i in range(0, min(len(text), 200), 40)
+    ]
     safe = guard.sanitize_steps(steps)
     assert len(json.dumps(safe, ensure_ascii=False)) <= 200
 
