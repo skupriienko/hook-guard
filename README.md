@@ -5,6 +5,10 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+**Prevent silent 10,000-character agent hook truncation with a deterministic 8,000-character budget gate and SHA-256 truncation digest.**
+
+## The Problem
+
 Agent platforms silently drop hook stdout past 10,000 characters without warning the model, stripping trailing errors or critical instructions. `hook-guard` enforces an explicit 8,000-character ceiling across `pipe()`, `stream()`, and `sanitize_steps()`, keeping critical prefixes intact and appending a SHA-256 truncation digest via a `#![forbid(unsafe_code)]` Rust worker with a pure-Python fallback.
 
 ## Quickstart
@@ -44,7 +48,7 @@ python examples/03_edge_cases_and_benchmark.py
 
 ## Technical Architecture & Specialist Reference
 
-- **Spec & Architecture:** See [docs/spec.md](docs/spec.md) and [docs/ARCHITECTURE_AND_RATIONALE.md](docs/ARCHITECTURE_AND_RATIONALE.md).
+- **Spec & Architecture:** See [docs/spec.md](docs/spec.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ARCHITECTURE_AND_RATIONALE.md](docs/ARCHITECTURE_AND_RATIONALE.md), and [docs/COMPETITIVE_RESEARCH.md](docs/COMPETITIVE_RESEARCH.md).
 - **Rust Worker (`hook-guard-rs`):** `#![forbid(unsafe_code)]`, zero external crates, FIPS 180-4 SHA-256, and exact character-count slicing over a persistent length-prefixed stdin/stdout pipe, with a 1:1 pure-Python fallback in `hook_guard.rust_core.fallback`.
 - **Streaming & JSON Budgets:** `HookGuard.stream()` reserves the trailer budget upfront with a tail buffer so non-truncating streams add zero overhead; `HookGuard.sanitize_steps()` measures `json.dumps(step, ensure_ascii=False)` to account for escaped characters.
 
@@ -57,6 +61,16 @@ pytest -q -W error --cov=hook_guard --cov-branch tests/
 ruff check src tests examples
 mypy --strict src/hook_guard
 ```
+
+## Competitive Comparison Matrix
+
+| Tool / Ecosystem | Hard Ceiling | Prefix Preserve | SHA-256 Digest | Rust Core | Runtime Deps |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`hook-guard`** | Yes (`8,000` chars) | Yes | Yes (FIPS 180-4) | Yes (`forbid(unsafe_code)`) | 0 (stdlib) |
+| **Shell `head -c`** | Byte-only | No | No | No | Coreutils |
+| **Unbounded Stdout** | No (silent drop) | No | No | No | N/A |
+
+See [docs/COMPETITIVE_RESEARCH.md](docs/COMPETITIVE_RESEARCH.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full details and verified citations.
 
 ## When NOT to Use
 
