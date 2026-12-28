@@ -1,103 +1,110 @@
-# hook-guard — Architecture
+# Architecture — `hook-guard`
 
-`hook-guard` enforces an explicit 8,000-character output ceiling across `pipe()`, `stream()`, and `sanitize_steps()` so agent platforms never silently drop trailing errors or critical instructions past 10,000 characters.
+**`hook-guard`** (`v1.1.3`, `MIT`, `requires-python = ">=3.10"`, `dependencies = []`) prevents AI agent platforms (such as Claude Code, Cursor, and Kilo Code) from silently dropping hook `stdout` past the 10,000-character hard cap. It enforces an explicit **8,000-character ceiling** across `pipe()`, `stream()`, and `sanitize_steps()`, preserving critical prefixes and appending a **FIPS 180-4 SHA-256 truncation digest** via a **`#![forbid(unsafe_code)]` Pure Safe Rust worker** (`hook-guard-rs`) with a 1:1 pure-Python fallback (`src/hook_guard/rust_core/fallback.py`).
 
-## System Topology
+## Dual-Plane System Topology
 
 ```text
-stdin / file / chunk stream / step list
-  -> HookGuard (max_chars=8000, critical_prefix)
-  -> Dual Backend:
-       - Rust (hook-guard-rs): #![forbid(unsafe_code)], zero external crates,
-         FIPS 180-4 SHA-256, persistent length-prefixed stdin/stdout worker
-       - Python fallback: hook_guard.rust_core.fallback (1:1 parity)
-  -> GuardResult (text, truncated, final_length, digest)
-  -> CLI (`hook-guard [--ceiling N] [--prefix STR] [--check]`)
++------------------------------------------------------------------------------+
+|                       Agent Hook & CLI Entrypoints                           |
+|   CLI: hook-guard [--ceiling N] [--prefix STR] [FILE] | --check              |
+|   SDK: HookGuard(max_chars=8000) | enforce_hook_budget(...)                  |
++--------------------------------------+---------------------------------------+
+                                       |
+                                       v
++------------------------------------------------------------------------------+
+|                  Python Control Plane (src/hook_guard/)                      |
+|   guard.py     — pipe(), stream() (tail buffer), sanitize_steps() (JSON)     |
+|   cli.py       — stdin/file/check CLI entrypoint (`hook_guard.cli:main`)     |
+|   rust_core/   — persistent length-prefixed stdin/stdout pipe to worker      |
+|                  + 1:1 pure-Python fallback (`fallback.py`)                  |
++--------------------+----------------------------------+----------------------+
+                     |                                  |
+                     v                                  v
++------------------------------------+  +--------------------------------------+
+|   Pure Safe Rust Worker (rust/)    |  |   FIPS 180-4 SHA-256 Trailer Engine  |
+|   hook-guard-rs                    |  |   Exact character-count slicing      |
+|   #![forbid(unsafe_code)]          |  |   Preserves critical_prefix intact   |
+|   Zero external Rust crates        |  |   Appends truncation digest marker   |
++--------------------+---------------+  +------------------+-------------------+
+                     |                                     |
+                     +------------------+------------------+
+                                        v
++------------------------------------------------------------------------------+
+|              Bounded Hook Output (<= 8,000 chars, UTF-8 safe)                |
+|   Never silently dropped by Claude Code's 10,000-char inline hook ceiling    |
++------------------------------------------------------------------------------+
 ```
 
-## Key Design Decisions
+## Core Guarding Planes
 
-1. **Prefix Preservation + SHA-256 Digest:** Keeps `critical_prefix` intact and appends a deterministic FIPS 180-4 SHA-256 truncation digest whenever output exceeds `max_chars`.
-2. **Zero-Overhead Non-Truncating Streams:** `HookGuard.stream()` reserves the trailer budget upfront using a tail buffer.
-3. **JSON-Escaped Budget Accounting:** `HookGuard.sanitize_steps()` measures `json.dumps(step, ensure_ascii=False)` to account for escaped characters.
+### 1. Single-Shot Guard (`HookGuard.pipe`)
+- Accepts raw text and an optional `critical_prefix` (e.g., `"[CRITICAL: Zero PII Leakage]"`).
+- Guarantees the returned `GuardResult` stays strictly within `max_chars` (default `8,000`), setting `truncated=True` and appending a SHA-256 digest of the full original content when truncated.
 
-## Failure Modes & Mitigations (FMEA)
+### 2. Streaming Tail Buffer (`HookGuard.stream`)
+- Reserves the trailer budget upfront with a bounded tail buffer.
+- Non-truncating streams pass through with zero extra overhead, while oversized streams keep the critical prefix and most recent tail context alongside the SHA-256 digest.
 
-| Failure Mode | Impact | Mitigation |
+### 3. JSON Step Sanitizer (`HookGuard.sanitize_steps`)
+- Measures `json.dumps(step, ensure_ascii=False)` character lengths rather than raw Python strings so escaped characters cannot silently push hook payloads past 8,000 characters.
+
+### 4. Pure Safe Rust Worker (`hook-guard-rs`) & 1:1 Fallback
+- Compiled with `#![forbid(unsafe_code)]` and zero external Rust crates.
+- Implements FIPS 180-4 SHA-256 and exact Unicode scalar character slicing over a persistent length-prefixed stdin/stdout pipe.
+- Automatically falls back to `src/hook_guard/rust_core/fallback.py` when the compiled binary is unavailable.
+
+## Key Source Modules & Symbols
+
+| Module / Path | Primary Responsibility | Key Symbols / Contracts |
 | :--- | :--- | :--- |
-| Silent truncation past 10k chars | Lost trailing errors/instructions | Hard 8,000-char ceiling with explicit digest trailer |
-| Critical directive dropped | Policy violation by agent | `critical_prefix` preserved before body slicing |
-| Escaped JSON inflates payload | Downstream hook overflow | Measure serialized `json.dumps(..., ensure_ascii=False)` |
-| Rust worker unavailable | Runtime failure | Automatic 1:1 fallback in `hook_guard.rust_core.fallback` |
-
-See also: [spec.md](spec.md), [ARCHITECTURE_AND_RATIONALE.md](ARCHITECTURE_AND_RATIONALE.md), and [COMPETITIVE_RESEARCH.md](COMPETITIVE_RESEARCH.md).
-
-## System Topology & Dual-Plane Pipeline
-
-```text
-+-----------------------+     +----------------------------+     +-----------------------+
-|  Input Payload / CLI  | --> |  Validation & Parsing      | --> |  Structured Receipt   |
-|  Files / stdin / MCP  |     |  Deterministic Gate Rules  |     |  JSON / SARIF / Exit  |
-+-----------------------+     +----------------------------+     +-----------------------+
-                                           |
-  -> Rust Worker (`rust/`, `#![forbid(unsafe_code)]`) / 1:1 Python Fallback
-                                           v
-                              +----------------------------+
-                              |  Evidence & Audit Output   |
-                              |  Zero Implicit Side-Effect |
-                              +----------------------------+
-```
-
-## Module Layout
-
-- `docs/` — Repository module directory.
-- `examples/` — Repository module directory.
-- `rust/` — Repository module directory.
-- `scripts/` — Repository module directory.
-- `src/` — Repository module directory.
-- `tests/` — Repository module directory.
-
-## Execution Flow & Invariants
-
-1. **Deterministic Input Normalization:** Every input payload is normalized prior to evaluation so repeated runs produce identical digests and exit codes.
-2. **Local-First Execution Boundary:** Core checks run offline in CI/CD without mandatory external cloud API calls or hidden network egress.
-3. **Explicit Exit-Code Contract:** Exit `0` indicates conformance; non-zero exits signal actionable rule violations or malformed input.
-4. **Read-Only Audit Default:** Inspection and validation commands never mutate source artifacts in place unless an explicit write flag is passed.
-5. **Bounded Output Budget:** Machine-facing CLI/MCP payloads respect deterministic character ceilings suitable for agent hook consumption.
-6. **Zero Implicit Secrets:** Reports redact or omit sensitive credential material from diagnostic output.
-7. **Schema & Spec Alignment:** Behavioral rules mirror `docs/spec.md` (where present) and `README.md` CLI/API contracts.
-8. **Fallback Parity:** Optional accelerated backends maintain exact behavioral parity with the pure-Python path.
+| `src/hook_guard/guard.py` | Core budget enforcement | `HookGuard`, `GuardResult`, `pipe()`, `stream()`, `sanitize_steps()`, `enforce_hook_budget()`, `mutmut` target |
+| `src/hook_guard/rust_core/fallback.py` | Exact 1:1 pure-Python fallback | FIPS 180-4 SHA-256 + char slicing, `mutmut` target |
+| `src/hook_guard/cli.py` | CLI entrypoint | `hook_guard.cli:main` (`--ceiling`, `--prefix`, `--check`) |
+| `rust/` | Zero-crate Pure Safe Rust worker | `hook-guard-rs`, `#![forbid(unsafe_code)]` |
+| `examples/` | Runnable demos | `01_quickstart.py`, `02_real_world_pipeline.py`, `03_edge_cases_and_benchmark.py` |
+| `tests/` | Unit, property & fuzz suites | `pytest -W error`, `hypothesis>=6.100.0`, `fuzz_long` |
 
 ## AIAG-VDA FMEA Failure Mode Matrix
 
 | Failure Mode | Potential Effect | Severity | Occurrence | Detection | Mitigation |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| Malformed input payload | Crash or ambiguous exit code | High | Medium | High | Strict schema/type validation before rule evaluation |
-| Rule drift between docs and code | False pass or false fail in CI | High | Low | Medium | Automated test suite + `docs/spec.md` alignment |
-| Silent truncation of diagnostic output | Hidden critical violation | High | Low | High | Deterministic bounded summaries with explicit counts |
-| Non-deterministic ordering of findings | Flaky diffs in PR checks | Medium | Low | High | Stable sorted output keys and deterministic hashing |
-| Missing optional accelerator binary | Broken local/CI invocation | Medium | Medium | High | Automatic pure-Python fallback path |
-| Misuse outside domain scope | Over-trusting static checks | Medium | Medium | Medium | Explicit `When NOT to Use` section in `README.md` |
-| Unbounded input size / DoS | Excessive CPU or RAM usage | High | Low | Medium | Streaming or bounded size guards on input files |
-| Stale rule catalog / standard edition | Regulatory or policy mismatch | High | Medium | Medium | Versioned catalog metadata & `CHANGELOG.md` tracking |
+| Hook stdout exceeds 10,000 chars | Claude Code silently drops inline payload | High | High | High | Default `8,000`-char ceiling with explicit trailer |
+| Critical directive cut off by `head` | Agent loses safety or error header | High | High | High | `critical_prefix` reserved before slicing |
+| Byte-count slicing splits UTF-8 codepoint | Corrupted Unicode / `UnicodeDecodeError` | High | Medium | High | Exact character-count slicing in Rust & Python |
+| JSON escaping inflates payload past cap | Silent truncation of JSON hook payloads | Medium | Medium | High | `sanitize_steps()` measures `json.dumps(..., ensure_ascii=False)` |
+| Missing `hook-guard-rs` binary | Broken CI/hook invocation | Low | Medium | High | Automatic pure-Python fallback (`fallback.py`) |
+| Divergent Rust vs Python SHA-256 digest | Parity mismatch across environments | High | Low | High | `mutmut` + `hypothesis` differential testing |
+| Non-truncating stream stalls on buffer | Unnecessary latency overhead | Low | Low | High | Upfront trailer reservation in `stream()` |
+| Misuse as PII/secret redactor | Unredacted token passed in prefix | High | Low | Medium | Explicit `When NOT to Use` boundary; pair with secret scanner |
 
-## Performance & Operational Notes
+## Verification & Quality Gates
 
-- **Cold Start:** Designed for fast single-invocation CLI execution inside pre-commit hooks and CI runners.
-- **Memory Profile:** Bounded memory footprint proportional to the active input artifact size.
-- **Concurrency:** Stateless per-invocation checks can run safely in parallel across disjoint files or repositories.
-- **Observability:** Structured JSON / SARIF outputs integrate cleanly with GitHub Code Scanning and automated release gates.
+- **Tests:** `pytest` (`minversion = "7.0"`, `testpaths = ["tests"]`, `addopts = "-W error"`, `pythonpath = ["src"]`, `hypothesis>=6.100.0`, `fuzz_long` marker).
+- **Mutation Testing:** `mutmut` targeting `src/hook_guard/guard.py` and `src/hook_guard/rust_core/fallback.py`.
+- **Static Checks:** `mypy` (`strict = true`, `python_version = "3.10"`), `ruff` (`line-length = 100`, `target-version = "py310"`).
+- **Rust Tests:** `cargo test --manifest-path rust/Cargo.toml`.
+- **License:** `MIT` (`LICENSE`).
 
-## Verification Gates
+## Operational & Scope Boundaries
 
-Run the repository's native test and static-check toolchain before releasing:
+- `hook-guard` enforces **character-budget ceilings, prefix preservation, and SHA-256 truncation digests** for agent hook outputs.
+- It does **not** perform semantic summarization, secret/PII redaction, or lossless transport above 8,000 characters.
 
-```bash
-# Example verification sequence (adapt to repo extras)
-pytest -q
-ruff check .
-```
+## Appendix: Package Metadata
 
-- Confirm `README.md`, `docs/ARCHITECTURE.md`, and `docs/COMPETITIVE_RESEARCH.md` agree on CLI flags and scope.
-- Confirm no secrets, private tokens, or unredacted customer payloads exist in fixtures or examples.
-- Track `hook-guard` (oss track) license compliance per `LICENSE` and any commercial companion terms.
+- **Version:** `1.1.3` (`Development Status :: 5 - Production/Stable`).
+- **Python Support:** `3.10`, `3.11`, `3.12`, `3.13` (`dependencies = []`).
+- **CLI Entrypoint:** `hook-guard = "hook_guard.cli:main"`.
+- **Repository:** `https://github.com/skupriienko/hook-guard`.
+- **Issue Tracker:** `https://github.com/skupriienko/hook-guard/issues`.
+- **Keywords:** `ai-agents`, `developer-tools`, `kilo-code`, `claude-code`, `cursor`, `ast`, `automation`.
+- **Package Data:** `py.typed`, `*.json`, `*.md`.
+- **Build System:** `setuptools>=75.0.0`, `wheel`.
+- **Default Ceiling:** `8,000` characters (2,000-char safety margin below Claude Code's 10,000-char cap).
+- **Digest Standard:** NIST FIPS 180-4 SHA-256.
+- **Maintainer:** Serhii Kupriienko (`@skupriienko`).
+- **Documentation Sync:** Keep `README.md` matrix aligned with `docs/COMPETITIVE_RESEARCH.md`.
+- **Review Cadence:** Re-check Claude Code / Cursor / Kilo Code hook stdout limits on major releases.
+- **CI Discipline:** Strict `-W error` catches warnings and deprecations early.
+- **Portability:** Zero mandatory runtime dependencies; runs anywhere Python 3.10+ is installed.
